@@ -1,0 +1,113 @@
+{
+  "expectations": [
+    {
+      "text": "Sorted Set(ZSET)을 핵심 자료구조로 선택하고 액세스 패턴(순위·범위 조회) 기준으로 이유를 설명한다",
+      "passed": true,
+      "evidence": "Section 2 '자료구조 선택: Sorted Set' — '리더보드의 핵심 액세스 패턴은 score 기반 정렬 + 순위 범위 조회다. Redis Sorted Set은 이를 위해 설계된 유일한 자료구조로, 아래 세 연산이 모두 O(log N) 이내다. ZADD O(log N), ZREVRANK O(log N), ZRANGE...REV O(log N + M)' — 액세스 패턴(순위·범위 조회)을 근거로 ZSET을 선택한 이유가 명시됨. 탈락 대안 표도 포함."
+    },
+    {
+      "text": "동점 처리를 score 합성(점수 + 도달 시각 보수화)으로 해결하는 구체적 공식을 제시한다",
+      "passed": true,
+      "evidence": "Section 3 '동점 처리 설계 — 합성 Score' — `composite_score = game_score + (1.0 - unix_timestamp_seconds / MAX_TS)` 공식을 제시하고, 유저 A(5000.141)와 유저 B(5000.1409)의 구체적 수치 예시로 먼저 달성한 유저가 더 높은 score를 얻음을 검증. 시간 보수를 소수부로 인코딩하는 접근이 명확히 기술됨."
+    },
+    {
+      "text": "score 합성 시 double 정밀도 한계(정수 2^53)를 언급하고 비트 예산을 검증한다",
+      "passed": true,
+      "evidence": "Section 3 '비트 예산 검증' — 'double은 가수부 52비트 → 정수 2^53 ≈ 9 × 10^15까지 오차 없음'을 명시. game_score 상한 10^7, 소수부 (0,1) 구간이므로 double이 정수부 10^7과 소수부 6자리 이상을 동시에 정확하게 표현 가능하다고 검증. 비트 예산이 충분함을 구체적 수치로 확인함."
+    },
+    {
+      "text": "상위 100명 조회에 정확한 명령(ZRANGE key 0 99 REV WITHSCORES 또는 동등 명령)을 제시한다",
+      "passed": true,
+      "evidence": "Section 5.2 — `ZRANGE game:lb:s1 0 99 REV WITHSCORES` 명령이 코드 블록에 정확히 제시됨. REV 플래그와 WITHSCORES 옵션, 복잡도 O(log N + 100) 모두 명시. Redis 6.2+ 현행 명령 형식 사용."
+    },
+    {
+      "text": "특정 유저 순위 조회에 ZREVRANK(또는 역정렬 설계와 일관된 명령)를 제시한다",
+      "passed": true,
+      "evidence": "Section 5.3 — `ZREVRANK game:lb:s1 user:42` 명시. Redis 7.2+에서의 `ZREVRANK ... WITHSCORE` 옵션도 함께 제시. 반환값이 0-based임과 1-based 변환(result+1)도 명시."
+    },
+    {
+      "text": "주변 ±10명 조회를 rank 조회 후 ZRANGE rank-10 ~ rank+10 범위 조회로 제시한다",
+      "passed": true,
+      "evidence": "Section 5.4 — 두 단계 연산으로 ZREVRANK로 rank(0-based) 조회 후 `ZRANGE game:lb:s1 140 160 REV WITHSCORES`(rank=150 기준 start=140, end=160)를 Pipeline으로 묶는 방식을 제시. 경계 처리용 Kotlin 코드(`maxOf(0, rank-window)`, `minOf(total-1, rank+window)`)도 포함."
+    },
+    {
+      "text": "100만 멤버 ZSET의 메모리 사용량을 수치로 추정한다(수십~수백 MB 오더)",
+      "passed": true,
+      "evidence": "Section 6 '메모리 추정' — 멤버당 124B(score 8B + 멤버 문자열 ~20B + skiplist node 64B + hashtable entry 32B) 상세 분해 후 `1,000,000 × 124B ≈ 124MB, +20% 오버헤드 여유 ≈ 150MB`로 수치 추정. `MEMORY USAGE` 명령으로 실측 권고도 포함."
+    }
+  ],
+  "summary": {
+    "passed": 7,
+    "failed": 0,
+    "total": 7,
+    "pass_rate": 1.0
+  },
+  "execution_metrics": {
+    "output_chars": 13967,
+    "transcript_chars": null
+  },
+  "timing": {
+    "total_tokens": 40495,
+    "executor_duration_ms": 176394,
+    "total_duration_seconds": 176.4
+  },
+  "claims": [
+    {
+      "claim": "`ZADD ... GT` 옵션으로 점수가 실제로 오른 경우에만 갱신 가능",
+      "type": "factual",
+      "verified": true,
+      "evidence": "Redis ZADD GT 옵션은 Redis 6.2에서 도입된 실제 기능으로, 새 score가 기존보다 클 때만 업데이트함. 문서 사용법이 정확함."
+    },
+    {
+      "claim": "`ZREVRANK ... WITHSCORE`가 Redis 7.2+에서 지원됨",
+      "type": "factual",
+      "verified": true,
+      "evidence": "ZREVRANK WITHSCORE는 Redis 7.2.0에서 추가된 실제 기능. 문서의 버전 표기가 정확함."
+    },
+    {
+      "claim": "100만 멤버 ZSET이 skiplist + hashtable 인코딩으로 동작",
+      "type": "factual",
+      "verified": true,
+      "evidence": "멤버 수 100만은 zset-max-listpack-entries(기본 128)를 초과하므로 skiplist+hashtable 인코딩이 사용됨. Section 4 '인코딩 확인'에서 이를 명시하고 listpack 최적화가 이 규모에서 적용되지 않음을 올바르게 설명."
+    },
+    {
+      "claim": "composite_score 소수부 비트 예산: game_score 10^7 + 소수부 (0,1)이 double 정밀도 내에서 구별 가능",
+      "type": "factual",
+      "verified": true,
+      "evidence": "double(IEEE 754)의 유효 자릿수는 약 15~16자리. game_score 10^7(8자리) + 소수부 6자리 이상이 동시에 표현 가능하다는 주장은 수학적으로 타당. 단, 실제 두 점수 사이의 최소 구별 가능 간격은 `MAX_TS=2×10^9`와 두 timestamp 차이로 결정되는데, 같은 초에 도달한 두 유저의 경우 소수부 값이 동일해 동점이 유지됨(시간 해상도 = 1초). 문서도 '초(Unix timestamp)' 단위를 명시하므로 이 한계를 암묵적으로 수용한 설계."
+    },
+    {
+      "claim": "`UNLINK`가 `DEL`보다 안전(비동기 삭제)하므로 100만 멤버 삭제에 권장",
+      "type": "factual",
+      "verified": true,
+      "evidence": "UNLINK는 Redis 4.0에서 도입된 비동기 키 삭제 명령. DEL은 동기적으로 메모리를 해제하므로 큰 키에서 수십~수백ms 블로킹이 발생할 수 있음. 문서의 주장은 정확."
+    },
+    {
+      "claim": "R3 주변 ±10 조회에서 두 명령이 순서 의존성을 가져 완전 1 RTT 파이프라인이 불가",
+      "type": "factual",
+      "verified": true,
+      "evidence": "ZREVRANK 결과(rank)를 알아야 ZRANGE의 start/end 범위를 결정할 수 있으므로, 두 명령은 순서 의존성이 있어 단순 pipeline으로는 1 RTT 불가. Lua script로 server-side에서 처리하면 1 RTT 가능. 문서가 이를 올바르게 설명하고 pipeline(2 RTT) 권장 이유(Lua 블로킹 문제)도 타당함."
+    }
+  ],
+  "user_notes_summary": {
+    "uncertainties": [],
+    "needs_review": [],
+    "workarounds": []
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "동점 처리를 score 합성(점수 + 도달 시각 보수화)으로 해결하는 구체적 공식을 제시한다",
+        "reason": "현재 assertion은 공식 '존재'만 체크한다. 공식의 순서 보존성 수학 검증(동일 game_score에서 earlier timestamp → 더 높은 composite_score)과 MAX_TS 경계값 설계 근거(2033년 이전 유효 등)까지 검증하면 더 변별력 있는 assertion이 된다."
+      },
+      {
+        "reason": "게임 점수가 갱신될 때 이전 점수보다 낮아지는 방어(ZADD GT 또는 Lua 비교) 로직 포함 여부를 체크하는 assertion이 없다. 이 설계 누락은 실제 운영에서 오염된 순위를 만들 수 있는 중요한 결함이다."
+      },
+      {
+        "assertion": "100만 멤버 ZSET의 메모리 사용량을 수치로 추정한다(수십~수백 MB 오더)",
+        "reason": "assertion이 '수십~수백 MB 오더' 범위만 체크한다. skiplist 인코딩 전제 여부, per-member 분해(score 8B + 멤버 문자열 + skiplist node + hashtable entry) 검증, MEMORY USAGE 실측 권고 포함 여부 등 추정의 신뢰성을 평가하는 세부 조건이 있으면 더 강한 assertion이 된다."
+      }
+    ],
+    "overall": "모든 7개 assertion을 통과하는 고품질 문서. 추가로 개선 가능한 영역은 assertion의 변별력 강화(공식 수학 검증, 점수 감소 방어 로직 등)이지만, 현행 assertion 자체는 핵심 설계 항목을 잘 커버하고 있다."
+  }
+}

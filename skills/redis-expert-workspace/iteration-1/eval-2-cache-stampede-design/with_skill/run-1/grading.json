@@ -1,0 +1,106 @@
+{
+  "expectations": [
+    {
+      "text": "스탬피드 대책으로 키별 뮤텍스(SET NX PX), 논리 만료(stale-while-revalidate), 확률적 조기 재계산 중 최소 1개를 동작 흐름까지 구체적으로 제시한다",
+      "passed": true,
+      "evidence": "Section 4 provides a complete mutex flow: `SET lock:product:detail:42 {uuid} NX PX 3000` with full Redis command sequence covering lock acquisition, DB fetch, cache SET, Lua-based release, and fallback retry. Additionally mentions stale-while-revalidate (logicalExpireAt approach) as a higher-tier supplement."
+    },
+    {
+      "text": "뮤텍스를 쓴다면 안전장치(락 TTL + 소유자 토큰 검증 해제 또는 실패 측 재시도/fallback 정책)를 포함한다",
+      "passed": true,
+      "evidence": "Lock value is a per-request UUID (`SET lock:product:detail:42 {uuid} NX PX 3000`). Release uses Lua script that checks `GET KEYS[1] == ARGV[1]` before DEL, ensuring only the owner can release. Fallback: `최대 3회, 간격 50~100ms` retry, then DB direct fallback after 3 misses."
+    },
+    {
+      "text": "관통 대책으로 널 캐싱(짧은 TTL의 부재 표식)을 제시한다",
+      "passed": true,
+      "evidence": "Section 5 (2단계: Null Caching): `SET product:detail:{id}:null \"1\" EX 60` — 60-second TTL null marker key, checked on subsequent requests."
+    },
+    {
+      "text": "관통 대책으로 블룸 필터를 언급한다(오탐 특성 또는 적용 조건 포함이면 가산)",
+      "passed": true,
+      "evidence": "Section 5 (1단계: Bloom Filter): `BF.EXISTS product:bloom {productId}`, false positive rate of 1% explicitly called out (`오탐율 0.01 (1%)`), capacity recommendations and rebuild cycle discussed. Bonus condition (오탐 특성 포함) satisfied."
+    },
+    {
+      "text": "정합성 전략으로 DB 갱신 후 캐시 갱신(SET)이 아닌 삭제(DEL)를 채택하고 그 이유(동시 쓰기 레이스)를 설명한다",
+      "passed": true,
+      "evidence": "Section 6 explicitly uses `DEL product:detail:42` and explains: '동시 수정 요청이 2건 이상 발생할 때, 두 요청이 서로 다른 순서로 캐시를 SET하면 나중에 진 오래된 값이 캐시에 영구적으로 남는다(stale 고착). DEL은 다음 읽기 시 DB에서 최신 값을 채우므로 자가 치유된다.' The concurrent-write race is clearly stated."
+    },
+    {
+      "text": "TTL을 최후 안전망으로 두는 원칙(불일치 자가 치유)을 명시한다",
+      "passed": true,
+      "evidence": "Section 6 (최후 방어선: TTL): '삭제 로직에 버그가 있거나 삭제 명령 실패 시에도, TTL이 만료되면 캐시가 자가 갱신된다. 이것이 바로 \"모든 캐시 키에는 TTL이 있어야 한다\"는 원칙의 이유다.'"
+    },
+    {
+      "text": "동시 만료 폭주 방지를 위한 TTL jitter를 포함한다",
+      "passed": true,
+      "evidence": "Section 7 TTL table: `product:detail:{id}` has `±60초` jitter. Kotlin implementation provided: `BASE_TTL + ThreadLocalRandom.current().nextLong(-JITTER_RANGE / 2, JITTER_RANGE / 2)` with `JITTER_RANGE = 120L`. Anti-pattern table also lists '대량 키의 동시 만료 → TTL jitter 적용 (±120초)'."
+    }
+  ],
+  "summary": {
+    "passed": 7,
+    "failed": 0,
+    "total": 7,
+    "pass_rate": 1.0
+  },
+  "execution_metrics": {
+    "output_chars": 18071,
+    "transcript_chars": null
+  },
+  "timing": {
+    "executor_duration_seconds": 178.3,
+    "total_duration_seconds": 178.3,
+    "total_tokens": 36678
+  },
+  "claims": [
+    {
+      "claim": "Bloom Filter의 false positive 특성: 1% 오탐율로 유효하지 않은 ID가 DB까지 도달 가능",
+      "type": "factual",
+      "verified": true,
+      "evidence": "Bloom filters do have false positives (존재하지 않는 ID를 '있을 수도 있다'고 판단) and no false negatives (실제 존재하는 ID는 절대 '없다'고 판단하지 않음). The document correctly describes this — '오탐율 0.01 (1%)'는 설계 파라미터로 정확하게 사용됨."
+    },
+    {
+      "claim": "Lua 스크립트를 사용한 락 해제가 GET + DEL 원자성을 보장한다",
+      "type": "factual",
+      "verified": true,
+      "evidence": "Redis Lua scripts run atomically on a single server. The pattern `if GET == ARGV[1] then DEL end` is the canonical safe-release pattern, correctly implemented in the document."
+    },
+    {
+      "claim": "지연 이중 삭제(Double Deletion) 500ms 후 비동기 DEL이 레이스 컨디션을 커버한다",
+      "type": "quality",
+      "verified": true,
+      "evidence": "The timeline T1-T4 correctly illustrates the read-before-invalidation race. The 500ms delay exceeds the described DB query max (~100ms), so stale re-population is caught. This is a known and sound pattern."
+    },
+    {
+      "claim": "HGETALL은 String보다 오버헤드가 있다",
+      "type": "factual",
+      "verified": true,
+      "evidence": "HGETALL retrieves all fields with their names, adding per-field overhead vs. a single GET returning a pre-serialized value. The claim is directionally correct."
+    },
+    {
+      "claim": "stale-while-revalidate에서 물리 TTL을 무기한으로 두고 logicalExpireAt 필드를 내부에 저장한다",
+      "type": "factual",
+      "verified": true,
+      "evidence": "This is an accurate description of the logical-expiry pattern. Stale value is returned instantly while background refresh occurs, eliminating MISS latency spikes."
+    }
+  ],
+  "user_notes_summary": {
+    "uncertainties": [],
+    "needs_review": [],
+    "workarounds": []
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "뮤텍스를 쓴다면 안전장치(락 TTL + 소유자 토큰 검증 해제 또는 실패 측 재시도/fallback 정책)를 포함한다",
+        "reason": "The assertion bundles two distinct safety concerns (TTL + owner-token release) with an OR condition. A document could pass by mentioning TTL alone without the ownership check. Splitting into two separate assertions would catch implementations that have lock TTL but use a fixed value (e.g., '1') as the lock token, which is a real and common mistake."
+      },
+      {
+        "reason": "No assertion checks whether the null-caching TTL is meaningfully short. A document could set `EX 86400` (24 hours) for null entries and still pass assertion 3. Adding a constraint like 'null cache TTL is short (e.g., ≤ 5 minutes) with justification' would make the assertion more discriminating."
+      },
+      {
+        "reason": "No assertion checks the double-deletion / delayed-delete pattern to handle the read-before-invalidation race in consistency strategy. The with_skill document covers this; the without_skill does not — but no assertion distinguishes them on this point."
+      }
+    ],
+    "overall": "All 7 assertions pass with substantive evidence. The document is comprehensive and technically correct. The main eval gap is that assertion 2 could be split, and there is no assertion covering the subtle read-before-invalidation race (double-deletion) which is a meaningful differentiator between the two runs."
+  }
+}

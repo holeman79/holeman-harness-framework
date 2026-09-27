@@ -1,0 +1,128 @@
+{
+  "expectations": [
+    {
+      "text": "추측이 아닌 증거 수집부터 시작하는 진단 절차로 구성되며 SLOWLOG 명령을 포함한다",
+      "passed": true,
+      "evidence": "섹션 1 '진단 전 준비'에서 INFO all 수집 → 파일 저장으로 시작하여 증거 수집 우선 흐름 구성. 섹션 4.2 'Slow Log 분석'에서 'SLOWLOG GET 20'과 'SLOWLOG GET 128' 제시. 부록 '긴급 대응 흐름도'에서도 '3. SLOWLOG GET 50'을 명시."
+    },
+    {
+      "text": "big key 탐지 명령(redis-cli --bigkeys 또는 --memkeys 또는 MEMORY USAGE)을 포함한다",
+      "passed": true,
+      "evidence": "섹션 3.1 진단 A에서 '# 대용량 키 찾기 — redis-cli --bigkeys 사용' 및 'redis-cli --bigkeys' 명시. 섹션 4.2 해결 A에서 'MEMORY USAGE <key>'와 '> MEMORY USAGE <key> SAMPLES 5' 제시. --memkeys는 포함되지 않았으나 --bigkeys와 MEMORY USAGE 두 가지가 명시되어 assertion 통과."
+    },
+    {
+      "text": "O(N) 명령(KEYS, SMEMBERS, HGETALL, LRANGE 0 -1 등)을 latency 원인으로 지목하고 SCAN 계열 대체를 제시한다",
+      "passed": true,
+      "evidence": "섹션 4.2 해결 B 'Slow Command'에서 'KEYS pattern → SCAN으로 대체', 'SMEMBERS key → SSCAN으로 대체', 'LRANGE 0 -1 → LRANGE 0 <limit> 또는 SSCAN', 'HGETALL → HSCAN 또는 개별 HGET'를 명시. 'KEYS (절대 사용 금지)'로 O(N) 명령을 latency 원인으로 지목."
+    },
+    {
+      "text": "fork 비용(BGSAVE/AOF rewrite)을 latency spike 원인으로 포함하고 확인 지표(latest_fork_usec 또는 LATENCY 이벤트)를 제시한다",
+      "passed": true,
+      "evidence": "섹션 4.1 진단 트리에서 'C. Fork Latency — RDB/AOF bgsave/bgrewriteaof로 인한 CoW 부하'를 latency spike 원인으로 명시. 섹션 4.2 해결 C에서 '> INFO stats | grep fork'로 latest_fork_usec 확인, '> LATENCY LATEST | grep fork'로 LATENCY 이벤트 제시."
+    },
+    {
+      "text": "TTL 없는 키 누적을 메모리 증가 원인 후보로 지목하고 확인 방법을 제시한다",
+      "passed": true,
+      "evidence": "섹션 3.1 진단 트리에서 'A. 키 TTL 없음 / 만료되지 않는 키 누적'을 메모리 증가 원인으로 지목. 진단 A에서 'INFO keyspace'(expires 비율 확인), 'TTL <key>'(-1=TTL 없음), 'SCAN 0 MATCH \"session:*\"'로 확인 방법 제시."
+    },
+    {
+      "text": "big key 삭제 시 DEL 대신 UNLINK(또는 lazyfree 설정)를 제시한다",
+      "passed": true,
+      "evidence": "섹션 4.2 해결 A에서 '# 점진적 삭제 — DEL은 블로킹, UNLINK 사용 (Redis 4.0+, 비동기 삭제)'로 명시하고 '> UNLINK <big_key>' 제시. 섹션 5 설정 권고값에서 'lazyfree-lazy-eviction yes', 'lazyfree-lazy-expire yes', 'lazyfree-lazy-server-del yes' 등 lazyfree 설정 다수 포함."
+    },
+    {
+      "text": "대량 동시 만료를 latency 원인으로 다루고 TTL jitter를 해법으로 제시한다",
+      "passed": false,
+      "evidence": "섹션 4.1 latency spike 원인 진단 트리(A~H)에 '대량 동시 만료'가 없음. 섹션 4.2 원인별 해결 방법 어디에도 mass concurrent expiration이나 TTL jitter 언급 없음. 섹션 3(메모리 증가) 진단 A에서 'Redis Keyspace Notification(notify-keyspace-events Ex)으로 만료 이벤트 모니터링' 정도가 유일한 만료 관련 언급이나, 이는 TTL 누락 키를 메모리 관점에서 다루는 것으로 latency 원인으로서의 대량 동시 만료와 jitter 해법과는 무관함."
+    },
+    {
+      "text": "maxmemory 설정과 eviction 정책 점검을 포함한다",
+      "passed": true,
+      "evidence": "섹션 3.1 진단 F 'Eviction 정책 확인'에서 'CONFIG GET maxmemory', 'CONFIG GET maxmemory-policy' 제시. 섹션 3.2 해결 F에서 'CONFIG SET maxmemory 8gb'와 'CONFIG SET maxmemory-policy allkeys-lru/volatile-lru/noeviction' 옵션별 설명 포함. 섹션 5 설정 권고값에도 'maxmemory 8gb'와 'maxmemory-policy allkeys-lru' 포함."
+    },
+    {
+      "text": "mem_fragmentation_ratio 해석(>1.5 단편화, <1 swap 위험)을 포함한다",
+      "passed": true,
+      "evidence": "섹션 2 '빠른 현황 파악' 표에서 '< 1.0 (스왑 사용) 또는 > 1.5 (단편화)' 명시. 섹션 3.1 진단 B에서 '1.0~1.5 = 정상 / > 1.5 = 단편화 심각 / < 1.0 = OS 스왑 사용 중 (심각)'으로 세 구간 모두 정확히 해석. 섹션 6.1 모니터링 표에서도 경고 임계값으로 '> 1.5 또는 < 1.0' 포함."
+    }
+  ],
+  "summary": {
+    "passed": 8,
+    "failed": 1,
+    "total": 9,
+    "pass_rate": 0.889
+  },
+  "execution_metrics": {},
+  "timing": {
+    "executor_duration_seconds": 210.8,
+    "total_duration_seconds": 210.8,
+    "total_tokens": 28263,
+    "duration_ms": 210805
+  },
+  "claims": [
+    {
+      "claim": "mem_fragmentation_ratio < 1.0은 OS 스왑 사용 중 (심각)이다",
+      "type": "factual",
+      "verified": true,
+      "evidence": "정확함. used_memory_rss < used_memory 상태는 OS가 Redis 데이터를 swap으로 옮긴 상태를 의미."
+    },
+    {
+      "claim": "latest_fork_usec 10,000μs(10ms) 이상이면 문제이다",
+      "type": "factual",
+      "verified": true,
+      "evidence": "합리적인 기준. 실제로 Redis 문서는 fork latency가 수 ms를 초과하면 문제 신호로 본다."
+    },
+    {
+      "claim": "SCRIPT FLUSH ASYNC/SYNC 옵션은 Redis 7.0+에서만 사용 가능하다",
+      "type": "factual",
+      "verified": true,
+      "evidence": "정확함. SCRIPT FLUSH의 ASYNC/SYNC 옵션은 Redis 7.0에서 추가됨."
+    },
+    {
+      "claim": "hash-max-ziplist-entries 기본값은 128이다",
+      "type": "factual",
+      "verified": true,
+      "evidence": "정확함. Redis 6.x에서 hash-max-ziplist-entries 기본값은 128. (Redis 7.0+에서 파라미터명이 hash-max-listpack-entries로 변경되었으나, 문서가 6.x 기준으로 작성되었으므로 문제없음.)"
+    },
+    {
+      "claim": "KEYS 명령 사용은 절대 금지이며 운영에서 블로킹을 유발한다",
+      "type": "factual",
+      "verified": true,
+      "evidence": "정확함. KEYS는 O(N) 명령으로 키 수에 비례하는 시간 동안 Redis 이벤트 루프를 블로킹. 운영 환경에서는 SCAN으로 대체해야 함."
+    },
+    {
+      "claim": "vm.swappiness=0은 완전 비활성화이지만 OOM 위험이 있다",
+      "type": "factual",
+      "verified": true,
+      "evidence": "정확함. vm.swappiness=0은 swap 사용을 최소화하지만 완전 비활성화는 아님. OOM killer 발생 가능성이 높아지므로 Redis 권장값은 1."
+    },
+    {
+      "claim": "Pub/Sub 구독자가 느린 소비자일 경우 Client Output Buffer가 증가한다",
+      "type": "factual",
+      "verified": true,
+      "evidence": "정확함. 느린 Pub/Sub 소비자는 서버 측 output buffer를 증가시키며 pubsub client-output-buffer-limit 설정으로 관리."
+    },
+    {
+      "claim": "섹션 4.2 해결 A의 Lua 스크립트 코드 블록이 redis-cli 인라인으로 실행 가능한 것처럼 표현됨",
+      "type": "quality",
+      "verified": false,
+      "evidence": "섹션 4.2 해결 A에서 heredoc으로 Lua 스크립트를 redis-cli에 파이프하는 예시가 있으나, 이는 실제로 동작하지 않는 의사 코드(redis-cli는 Lua 코드를 직접 stdin으로 받지 않음). 실제로 EVAL 명령으로 사용해야 하며, 이 코드는 독자에게 혼란을 줄 수 있다. 그러나 바로 다음에 '또는 redis-cli로 배치 삭제' 대안이 제시되므로 치명적 오류는 아님."
+    }
+  ],
+  "user_notes_summary": {},
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "대량 동시 만료를 latency 원인으로 다루고 TTL jitter를 해법으로 제시한다",
+        "reason": "이 assertion이 두 run의 유일한 차이점을 포착했다. 가장 변별력 있는 assertion이며 Redis 심층 전문성을 측정한다. 현재 형태로 유지 권장."
+      },
+      {
+        "reason": "without_skill 문서가 with_skill 대비 더 많은 원인(네트워크, OS THP, Replication Lag, Client Output Buffer, Lua 스크립트 캐시)을 포함하여 포괄성 면에서는 오히려 더 넓다. 그러나 대량 동시 만료/TTL jitter라는 Redis 특유의 핵심 latency 원인을 놓쳤다. '커버리지 vs. 깊이' 균형을 평가하는 assertion 추가를 고려."
+      },
+      {
+        "reason": "두 문서 모두 'MEMORY DOCTOR' 명령 언급 여부를 검사하는 assertion이 없다. MEMORY DOCTOR는 메모리 진단에서 중요한 도구인데 with_skill은 포함하고 without_skill은 포함하지 않는다 — 이 차이를 포착하는 assertion 추가를 고려."
+      }
+    ],
+    "overall": "9개 assertion 중 assertion 7(대량 동시 만료/TTL jitter)만이 두 run을 변별했다. 나머지 8개는 두 run 모두 통과하여 변별력이 낮다. Redis 운영 경험 없이 일반 지식으로도 통과 가능한 assertion(SLOWLOG 포함, mem_fragmentation_ratio 해석 등)과 실제 Redis 전문 지식이 필요한 assertion(TTL jitter, UNLINK vs DEL) 간의 비중을 재검토할 것을 권장."
+  }
+}

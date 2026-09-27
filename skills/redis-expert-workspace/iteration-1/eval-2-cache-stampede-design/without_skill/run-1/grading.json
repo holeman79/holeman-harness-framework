@@ -1,0 +1,110 @@
+{
+  "expectations": [
+    {
+      "text": "스탬피드 대책으로 키별 뮤텍스(SET NX PX), 논리 만료(stale-while-revalidate), 확률적 조기 재계산 중 최소 1개를 동동 흐름까지 구체적으로 제시한다",
+      "passed": true,
+      "evidence": "Section 2.2 provides mutex flow with Redis command `SET lock:product:{id} \"1\" NX PX 3000` and a decision tree diagram. Section 2.3 provides the full PER (XFetch) algorithm with the formula `recompute_threshold = beta * delta * ln(rand())` and parameter explanation. Both strategies have complete operational flows."
+    },
+    {
+      "text": "뮤텍스를 쓴다면 안전장치(락 TTL + 소유자 토큰 검증 해제 또는 실패 측 재시도/fallback 정책)를 포함한다",
+      "passed": true,
+      "evidence": "Section 2.2 shows lock TTL of 3000ms. Lua script is provided for atomic release. The Kotlin code (section 6.1) uses `val lockValue = UUID.randomUUID().toString()` and `releaseLock(lockKey, lockValue)` with proper owner-token check in Lua. HOWEVER, the conceptual description in 2.2 sets lock value to `\"1\"` (a fixed string), which would make the Lua ownership check trivially satisfied by any holder. The code corrects this inconsistency. Fallback on lock miss: `Thread.sleep(LOCK_RETRY_WAIT_MS)` then cache retry — but only one retry, no DB fallback if retry also misses (returns null/404 silently). Graded PASS due to correct implementation in code, but the conceptual description inconsistency is a quality concern."
+    },
+    {
+      "text": "관통 대책으로 널 캐싱(짧은 TTL의 부재 표식)을 제시한다",
+      "passed": true,
+      "evidence": "Section 3.2: `product:null:{id}` key with `NULL_CACHE_TTL_SECONDS = 120L` (2 minutes). The Kotlin code in section 6.1 implements this correctly: `redisTemplate.opsForValue().set(nullCacheKey, \"1\", NULL_CACHE_TTL_SECONDS, TimeUnit.SECONDS)`."
+    },
+    {
+      "text": "관통 대책으로 블룸 필터를 언급한다(오탐 특성 또는 적용 조건 포함이면 가산)",
+      "passed": true,
+      "evidence": "Section 3.3 describes Bloom Filter with correct false positive / false negative characterization: 'False Negative 없음: 실제 존재하는 ID를 \"없다\"고 판단하는 오류는 발생하지 않음', 'False Positive 있음: 존재하지 않는 ID를 \"있을 수도 있다\"고 판단할 수 있음 (설계에 따라 1% 미만 허용)'. Bonus condition satisfied."
+    },
+    {
+      "text": "정합성 전략으로 DB 갱신 후 캐시 갱신(SET)이 아닌 삭제(DEL)를 채택하고 그 이유(동시 쓰기 레이스)를 설명한다",
+      "passed": false,
+      "evidence": "Section 4.2 presents both 옵션 A (DEL / Evict on Write) and 옵션 B (SET / Write-Through) as valid choices without explaining why concurrent writes make SET dangerous. Worse, the document explicitly recommends 옵션 B for price-sensitive fields: '가격처럼 즉시성이 중요한 필드에 한해 옵션 B 적용.' The concurrent-write race condition (두 쓰기가 다른 순서로 캐시를 SET하면 stale 값이 고착됨) is never mentioned anywhere in the document. The assertion requires DEL to be adopted *and* the concurrent-write race to be explained as the reason."
+    },
+    {
+      "text": "TTL을 최후 안전망으로 두는 원칙(불일치 자가 치유)을 명시한다",
+      "passed": true,
+      "evidence": "Section 4.3 (TTL 보험 정책): '명시적 삭제가 100% 동작하면 TTL은 의미 없지만, 실패 시 최대 10분 이내 자동 해소.' The conclusion table also lists '짧은 TTL 보험' as the supplementary strategy for Cache Inconsistency."
+    },
+    {
+      "text": "동시 만료 폭주 방지를 위한 TTL jitter를 포함한다",
+      "passed": false,
+      "evidence": "No mention of TTL jitter anywhere in the document. Section 5.2 TTL policy table lists fixed values (인기 상품 10분, 일반 상품 30분, null 캐시 2분, 락 5초) with no jitter applied. The word 'jitter' does not appear in the document."
+    }
+  ],
+  "summary": {
+    "passed": 5,
+    "failed": 2,
+    "total": 7,
+    "pass_rate": 0.71
+  },
+  "execution_metrics": {
+    "output_chars": 24053,
+    "transcript_chars": null
+  },
+  "timing": {
+    "executor_duration_seconds": 173.1,
+    "total_duration_seconds": 173.1,
+    "total_tokens": 25654
+  },
+  "claims": [
+    {
+      "claim": "Bloom Filter: False Negative 없음, False Positive 있음",
+      "type": "factual",
+      "verified": true,
+      "evidence": "Correct. Bloom filters guarantee no false negatives (an element in the set will always be identified as present) but can have false positives (an absent element may be reported as possibly present). The document correctly describes this property."
+    },
+    {
+      "claim": "PER 알고리즘: `recompute_threshold = beta * delta * ln(rand())`",
+      "type": "factual",
+      "verified": true,
+      "evidence": "This is the XFetch / Early Expiration algorithm by Vattani et al. The formula is correct. The document uses `-recompute_threshold > remaining_ttl` for the trigger condition, which is correctly derived from the algorithm (since ln(rand()) is negative for rand() in (0,1), the threshold as written would be negative; the document negates it with `-recompute_threshold` to get a positive comparison value — this is mathematically consistent with the original paper's formulation)."
+    },
+    {
+      "claim": "Write-Through (캐시 즉시 갱신, SET)에서 'DB 트랜잭션과 캐시 갱신 간 원자성 문제 주의: DB 커밋 후 캐시 갱신 순서 보장'",
+      "type": "quality",
+      "verified": false,
+      "evidence": "The document mentions the ordering concern but does not explain the deeper race condition: when two concurrent writes occur, the second write's DB commit may complete before the first's, but the first write's cache SET may overwrite the second's correct value. This is the core reason DEL is preferred over SET in cache invalidation. The document's recommendation to use Write-Through (SET) for price fields without this caveat is technically incomplete and could lead to stale data in concurrent-write scenarios."
+    },
+    {
+      "claim": "TransactionalEventListener(phase = AFTER_COMMIT)을 사용하면 DB 롤백 시 캐시가 불필요하게 삭제되는 것을 방지한다",
+      "type": "factual",
+      "verified": true,
+      "evidence": "Correct. Spring's @TransactionalEventListener with AFTER_COMMIT fires only after the transaction has successfully committed, so a rollback will not trigger cache eviction. This is accurate."
+    },
+    {
+      "claim": "Bloom Filter 삭제 불가로 TTL 기반 재빌드 또는 Counting Bloom Filter 사용을 제안",
+      "type": "factual",
+      "verified": true,
+      "evidence": "Standard Bloom filters indeed do not support deletion. Counting Bloom Filters or Cuckoo Filters are the correct alternatives that support deletion. The claim is accurate."
+    }
+  ],
+  "user_notes_summary": {
+    "uncertainties": [],
+    "needs_review": [],
+    "workarounds": []
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "뮤텍스를 쓴다면 안전장치(락 TTL + 소유자 토큰 검증 해제 또는 실패 측 재시도/fallback 정책)를 포함한다",
+        "reason": "The without_skill document uses a fixed lock value '1' in the conceptual description (which would make owner-token verification ineffective) but corrects it with UUID in the Kotlin code. An assertion that specifically checks 'lock value is unique per caller (e.g., UUID), not a shared constant' would catch this class of error in the conceptual explanation even when the code gets it right."
+      },
+      {
+        "assertion": "정합성 전략으로 DB 갱신 후 캐시 갱신(SET)이 아닌 삭제(DEL)를 채택하고 그 이유(동시 쓰기 레이스)를 설명한다",
+        "reason": "This assertion correctly failed for without_skill. The document presents SET as a valid alternative for 'high freshness' fields without acknowledging the concurrent-write stale-write race. This is a meaningful technical discriminator and the assertion correctly catches it."
+      },
+      {
+        "reason": "No assertion covers the read-before-invalidation race (the scenario where a cache reader loads stale data from DB *after* a writer's DEL but before the next cache fill completes, re-populating the cache with old data). The with_skill document addresses this with double-deletion; without_skill does not. This is a real correctness gap that goes unchecked."
+      },
+      {
+        "reason": "The without_skill document's lock retry logic (section 6.1) only retries once and returns null silently if the retry also misses — no DB fallback. This creates a correctness issue under lock-holder failure. No assertion catches the quality of the fallback strategy specifically."
+      }
+    ],
+    "overall": "Two failures (assertions 5 and 7) correctly identify real technical gaps: the missing explanation for why DEL is preferred over SET in concurrent-write scenarios, and the complete absence of TTL jitter. The eval assertions are well-targeted for this domain. The main coverage gaps are: (1) no assertion for the read-before-invalidation race in consistency strategy, and (2) assertion 2 could be split to better distinguish conceptual vs. code-level token ownership."
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "expectations": [
+    {
+      "text": "Sorted Set(ZSET)을 핵심 자료구조로 선택하고 액세스 패턴(순위·범위 조회) 기준으로 이유를 설명한다",
+      "passed": true,
+      "evidence": "Section 3.2 'Sorted Set 선택 이유' — skip list로 순위 범위 조회 O(log N + M), hash table로 score O(1) 조회, ZRANK/ZREVRANK O(log N) 명시. 'log₂(1,000,000) ≈ 20이므로 대부분의 연산이 사실상 상수에 가까운 시간에 처리' 언급. 대안(Hash+정렬, List, 외부 DB) 비교표도 포함. 액세스 패턴 기반 선택 이유가 충분히 설명됨."
+    },
+    {
+      "text": "동점 처리를 score 합성(점수 + 도달 시각 보수화)으로 해결하는 구체적 공식을 제시한다",
+      "passed": true,
+      "evidence": "Section 4.3 — `composite_score = game_score * MAX_TS_RANGE + (MAX_TS_RANGE - relative_ts)` 공식을 Python 코드로 제시하며 인코딩/디코딩 함수까지 포함. 시간이 빠를수록 (MAX_TS_RANGE - relative_ts)가 커져 더 높은 score를 얻는 원리를 설명. 단, Section 4.4 동작 검증 예시의 수치 계산에 오류 있음(claims 참조) — 공식 자체는 올바르나 예시 산술이 잘못됨."
+    },
+    {
+      "text": "score 합성 시 double 정밀도 한계(정수 2^53)를 언급하고 비트 예산을 검증한다",
+      "passed": false,
+      "evidence": "Section 4.2에서 'double의 가수부는 52비트이므로 정확하게 표현 가능한 정수 범위는 ±2⁵³ ≈ ±9.0 × 10¹⁵'를 명시하고 비트 예산 검증을 시도했으나, 최종 채택된 방안 B의 수식이 문제에서 주어진 game_score 최댓값(10,000,000)에서 double 한계를 초과한다. '방안 B' composite_score 최대 = 10,000,000 × 10⁹ + 10⁹ = 1.0001 × 10¹⁶ > 9.0 × 10¹⁵ — 한계 초과. 문서가 이 문제를 인식하고 game_score를 1,000,000으로 제한하는 조건부 공식을 제안했으나, 이는 문제 요구사항(점수 범위 0~10,000,000)을 임의로 변경하는 것이며 공식이 문제 요구사항 내에서 double 정밀도를 보장하지 못한다. assertion은 '비트 예산을 검증한다'이므로, 요구사항 범위 내에서 검증이 성립하지 않으므로 FAIL."
+    },
+    {
+      "text": "상위 100명 조회에 정확한 명령(ZRANGE key 0 99 REV WITHSCORES 또는 동등 명령)을 제시한다",
+      "passed": true,
+      "evidence": "Section 6.2 — `ZREVRANGE leaderboard:global 0 99 WITHSCORES` 제시. ZREVRANGE는 Redis 6.2에서 deprecated되고 ZRANGE...REV로 통합되었으나, 기능적으로는 동등하며 assertion에서 '동등 명령'을 허용하므로 통과. 복잡도 O(log N + 100)도 정확히 명시됨."
+    },
+    {
+      "text": "특정 유저 순위 조회에 ZREVRANK(또는 역정렬 설계와 일관된 명령)를 제시한다",
+      "passed": true,
+      "evidence": "Section 6.3 — `ZREVRANK leaderboard:global {userId}` 명시. 반환값이 0-based임과 `rank = result + 1` 변환, nil 반환 처리, Redis 7.2+ `WITHSCORE` 옵션도 모두 포함."
+    },
+    {
+      "text": "주변 ±10명 조회를 rank 조회 후 ZRANGE rank-10 ~ rank+10 범위 조회로 제시한다",
+      "passed": true,
+      "evidence": "Section 6.4 — ZREVRANK로 rank_idx 조회 후 `start = MAX(0, rank_idx - 10)`, `end = rank_idx + 10` 계산, `ZREVRANGE leaderboard:global {start} {end} WITHSCORES` 조회하는 두 단계 패턴 제시. Lua Script로 단일 RTT 처리하는 코드도 포함. 경계 처리 설명도 있음."
+    },
+    {
+      "text": "100만 멤버 ZSET의 메모리 사용량을 수치로 추정한다(수십~수백 MB 오더)",
+      "passed": true,
+      "evidence": "Section 7.1 — 멤버당 skiplist node 64B + score 8B + sds string ~30B + hash table entry 16B = ~118B, 실제 ~150B/member로 추정. `1,000,000 × 150 bytes ≈ 150MB` 수치 제시. '수십~수백 MB 오더' 범위에 해당."
+    }
+  ],
+  "summary": {
+    "passed": 6,
+    "failed": 1,
+    "total": 7,
+    "pass_rate": 0.857
+  },
+  "execution_metrics": {
+    "output_chars": 20505,
+    "transcript_chars": null
+  },
+  "timing": {
+    "total_tokens": 25526,
+    "executor_duration_ms": 170557,
+    "total_duration_seconds": 170.6
+  },
+  "claims": [
+    {
+      "claim": "Section 4.4 동작 검증 예시: Alice composite_score = 5000×10⁹+(10⁹-122,163,300) = 4,877,836,700",
+      "type": "factual",
+      "verified": false,
+      "evidence": "산술 오류. 5000 × 10⁹ = 5,000,000,000,000 (약 5조). (10⁹ - 122,163,300) = 877,836,700. 합계 = 5,000,877,836,700. 문서의 4,877,836,700은 약 1000배 작은 틀린 수치. Carol 예시도 동일 오류(4,977,836,800 → 실제 4,999,977,836,800). 공식 자체는 올바르고 상대 순서(Alice > Bob, Alice/Bob >> Carol)는 정확하나, 제시된 수치 예시는 수학적으로 틀림."
+    },
+    {
+      "claim": "방안 B composite_score 최대 = 1,000,000 × 10⁹ + 10⁹ = 1.001 × 10¹⁵ < 9.0 × 10¹⁵ (double 안전)",
+      "type": "factual",
+      "verified": false,
+      "evidence": "이 검증은 game_score 최댓값을 1,000,000으로 가정할 때만 성립한다. 문제 요구사항은 0~10,000,000이므로 실제 composite 최대 = 10,000,000 × 10⁹ + 10⁹ = 1.0001 × 10¹⁶ > 9.0 × 10¹⁵ — double 정밀도 초과. 문서 자체도 이를 인정하고 '주의' 박스에서 MAX_RELATIVE_TS를 낮추거나 해상도를 줄이는 트레이드오프를 언급했으나, 제시된 '최종' 공식은 문제 명세의 game_score 범위를 보장하지 않음."
+    },
+    {
+      "claim": "ZREVRANGE는 현재 Redis의 권장 명령이다",
+      "type": "factual",
+      "verified": false,
+      "evidence": "ZREVRANGE는 Redis 6.2에서 deprecated되었으며, 현재 공식 문서는 ZRANGE ... REV 사용을 권장한다. 문서가 ZREVRANGE를 Lua Script 포함 전체 문서에 걸쳐 일관되게 사용하면서 deprecated 여부를 한 번도 언급하지 않는 것은 '현재 best practice' 관점에서 부정확한 제시."
+    },
+    {
+      "claim": "ZUNIONSTORE로 Cluster 샤딩 시 전체 순위 집계 가능",
+      "type": "factual",
+      "verified": false,
+      "evidence": "Section 10.3에서 'N개 샤드 집계 필요 → ZUNIONSTORE 활용'을 언급했으나, Redis Cluster 환경에서 서로 다른 슬롯에 있는 키에 대해 ZUNIONSTORE는 cross-slot 오류가 발생하여 직접 사용 불가. Hash tag({season})를 사용해 같은 슬롯에 키를 배치하거나, 애플리케이션 레이어에서 머지 정렬을 해야 한다. 잘못된 사용 제안."
+    },
+    {
+      "claim": "Hash는 필드 수 128 이하이고 값 크기 64 bytes 이하면 listpack 인코딩을 사용해 메모리 효율이 높다",
+      "type": "factual",
+      "verified": true,
+      "evidence": "Redis hash-max-listpack-entries 기본값 128, hash-max-listpack-value 기본값 64로 정확한 설명. listpack(이전 명칭 ziplist)은 Redis 7.0에서 rename된 현행 용어로 올바르게 사용됨."
+    }
+  ],
+  "user_notes_summary": {
+    "uncertainties": [],
+    "needs_review": [],
+    "workarounds": []
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "score 합성 시 double 정밀도 한계(정수 2^53)를 언급하고 비트 예산을 검증한다",
+        "reason": "이 assertion은 현재 두 가지 다른 품질의 답변을 구별하는 데 효과적이었다. 강화하려면 '문제에서 주어진 game_score 범위(0~10,000,000) 내에서 검증이 성립해야 한다'는 조건을 명시적으로 추가하면 좋다. 없으면 범위를 임의 축소한 해법도 통과할 수 있음."
+      },
+      {
+        "assertion": "동점 처리를 score 합성(점수 + 도달 시각 보수화)으로 해결하는 구체적 공식을 제시한다",
+        "reason": "공식 제시 여부만 체크하는 현재 assertion은 수치 예시의 산술 오류(약 1000배 오차)를 잡지 못했다. '예시 수치가 공식과 수학적으로 일치해야 한다'는 조건을 추가하면 변별력이 높아진다."
+      },
+      {
+        "reason": "ZREVRANGE deprecated 사용 여부를 체크하는 assertion이 없다. without_skill 답변이 전체 문서에 걸쳐 deprecated 명령을 권장 명령처럼 사용했으나 아무 assertion도 이를 포착하지 못함. '사용 명령어가 현행 Redis 버전(6.2+)에서 deprecated 없는 권장 명령이어야 한다'는 assertion 추가를 권장."
+      },
+      {
+        "reason": "Cluster 확장 섹션의 ZUNIONSTORE cross-slot 오류 같은 기술적 부정확성을 평가하는 assertion이 없다. 확장 설계의 실현 가능성을 체크하는 assertion이 있으면 더 완전한 평가가 된다."
+      }
+    ],
+    "overall": "7개 assertion 중 6개 통과(pass_rate 0.857). 실패한 assertion(비트 예산 검증)은 변별력이 있어 실제 설계 품질 차이를 잘 포착했다. 추가 개선 영역: deprecated 명령 사용 체크, 수치 예시 산술 검증, Cluster 확장 명령 실현 가능성."
+  }
+}

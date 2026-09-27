@@ -1,0 +1,317 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(sshpass:*)"
+    ]
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/cmux-status.sh working"
+          },
+          {
+            "type": "command",
+            "command": "bash ~/.claude/cmux-tab-status.sh turn-start",
+            "timeout": 5,
+            "statusMessage": "탭 상태: 작업 중"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/question-guard.py",
+            "timeout": 10,
+            "statusMessage": "question-guard: 의문문 판정"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/tdd-pipeline-guard.py",
+            "timeout": 10,
+            "statusMessage": "tdd-guard: 기능 개발 판정"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/context-budget-guard.py",
+            "timeout": 10,
+            "statusMessage": "ctx-budget: 컨텍스트 30% 검사"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/guard-destructive-install.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/ask-preview-guard.py",
+            "timeout": 10,
+            "statusMessage": "ask-guard: preview 필드 검사"
+          },
+          {
+            "type": "command",
+            "command": "afplay -v 0.5 /System/Library/Sounds/Glass.aiff & osascript -e 'display notification \"선택지가 제공되었습니다\" with title \"Claude — 선택 대기\"'"
+          },
+          {
+            "type": "command",
+            "command": "bash ~/.claude/cmux-tab-status.sh choice",
+            "timeout": 5,
+            "statusMessage": "탭 상태: 선택지 대기"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/cmux-status.sh working"
+          },
+          {
+            "type": "command",
+            "command": "bash ~/.claude/cmux-tab-status.sh working",
+            "timeout": 5,
+            "statusMessage": "탭 상태: 작업 중"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/question-guard.py",
+            "timeout": 10,
+            "statusMessage": "question-guard: 의문문 턴 소스 수정 차단"
+          }
+        ]
+      },
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/handoff-pipeline-guard.py",
+            "timeout": 10,
+            "statusMessage": "handoff-guard: 인계 문서에 착수 프롬프트 검사"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/tdd-pipeline-guard.py",
+            "if": "Bash(git commit*)",
+            "timeout": 30,
+            "statusMessage": "tdd-guard: 커밋 전 컨벤션 검사"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/tdd-pipeline-guard.py",
+            "if": "Bash(gh pr create*)",
+            "timeout": 30,
+            "statusMessage": "tdd-guard: PR 전 컨벤션 검사"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=~/.claude/hooks/chrome-profile-guard.py; [ -f \"$f\" ] || exit 0; exec python3 \"$f\"",
+            "if": "Bash(open*)",
+            "timeout": 10,
+            "statusMessage": "chrome-guard: 크롬 프로필 검사"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Skill|Workflow",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/context-budget-guard.py",
+            "timeout": 10,
+            "statusMessage": "ctx-budget: 컨텍스트 30% 검사"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Read|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=~/.claude/hooks/infra-hosts-guard.py; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/kubectl-secret-guard.py"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/claude-md-size-guard.py",
+            "timeout": 10,
+            "statusMessage": "claude-md-size-guard: 전역 CLAUDE.md 200줄·20KB 한도"
+          },
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/skill-size-guard.py",
+            "timeout": 10,
+            "statusMessage": "skill-size-guard: skills/*/SKILL.md 300줄 한도(경고 250)"
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "afplay -v 0.5 /System/Library/Sounds/Glass.aiff & osascript -e 'display notification \"권한 요청\" with title \"Claude — 알림\"'"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/cmux-status.sh waiting"
+          },
+          {
+            "type": "command",
+            "command": "bash ~/.claude/cmux-tab-status.sh waiting",
+            "timeout": 5,
+            "statusMessage": "탭 상태: 권한 대기"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/pipeline-stop-guard.py",
+            "timeout": 10,
+            "statusMessage": "pipeline-guard: 열린 작업 확인"
+          },
+          {
+            "type": "command",
+            "command": "bash ~/.claude/cmux-tab-status.sh done",
+            "timeout": 5,
+            "statusMessage": "탭 상태: 완료"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/capability-claim-guard.py",
+            "timeout": 10,
+            "statusMessage": "capability-guard: 실측 없는 '못 한다' 검사"
+          },
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/format-guard.py",
+            "timeout": 10,
+            "statusMessage": "format-guard: 응답 형식(질문줄·결론·Action) 검사"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "osascript -e 'display notification \"작업 완료\" with title \"Claude — 완료\"'"
+          },
+          {
+            "type": "command",
+            "command": "bash ~/.claude/cmux-status.sh waiting"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/context-budget-guard.py",
+            "timeout": 15,
+            "statusMessage": "ctx-budget: 인계 없이 끝내는지 검사"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/config-update-notice.sh"
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "bash ~/.claude/statusline-command.sh"
+  },
+  "enabledPlugins": {
+    "skill-creator@claude-plugins-official": true,
+    "superpowers@claude-plugins-official": true
+  },
+  "effortLevel": "xhigh",
+  "modelSettings": {
+    "claude-fable-5-1": {
+      "effortLevel": "xhigh"
+    }
+  },
+  "tui": "fullscreen",
+  "skipDangerousModePermissionPrompt": true,
+  "skipWorkflowUsageWarning": true,
+  "theme": "dark",
+  "skipAutoPermissionPrompt": true
+}
