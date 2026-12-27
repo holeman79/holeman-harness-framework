@@ -63,6 +63,20 @@ git clone git@github.com:holeman79/holeman-harness-private.git ~/IdeaProjects/ho
 
 기존 `~/.claude/` 에 같은 이름의 실파일이 있으면 `~/.claude/pre-link-backup-<timestamp>/` 로 대피시킨 뒤 symlink를 건다.
 
+## Windows 셋업 (지침·스킬만)
+
+```powershell
+git clone -c core.autocrlf=false -c core.eol=lf https://github.com/holeman79/holeman-harness-framework.git
+cd holeman-harness-framework
+powershell -ExecutionPolicy Bypass -File link.ps1 -DryRun   # 미리보기
+powershell -ExecutionPolicy Bypass -File link.ps1           # 설치 (해제는 -Unlink)
+```
+
+- 스킬·에이전트·커맨드는 정션으로 연결하고, `~/.claude/CLAUDE.md` 는 저장소 원본을 `@import` 하는 파일로 생성한다. 관리자 권한과 개발자 모드는 필요 없다.
+- **훅·`settings.json`·statusline·Codex 연동·비공개 오버레이는 연결하지 않는다.** macOS 전제라 아직 Windows 에서 검증하지 않았다.
+- 스킬을 새로 추가하거나 지운 뒤에는 `link.ps1` 을 다시 돌린다. 기존 파일의 수정은 바로 반영된다.
+- 검증: `powershell -ExecutionPolicy Bypass -File hooks\test\link-windows-test.ps1`
+
 ## 일상 사용
 
 - **업데이트 알림** — 세션 시작 때 `hooks/config-update-notice.sh` 가 코어·오버레이가 원격보다 뒤처졌으면 한 줄 알린다(fetch 는 6시간에 한 번, 3초 제한). **자동 pull 은 하지 않는다** — 다른 세션이 지금 이 저장소를 고치고 있을 수 있다(ADR-016).
